@@ -469,6 +469,7 @@ packages:
   - sudo
   - jq
   - python3
+  - rsync
   - qemu-guest-agent
 runcmd:
   - [systemctl, enable, --now, qemu-guest-agent]

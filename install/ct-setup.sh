@@ -50,10 +50,11 @@ http_code() {  # $1 = URL → HTTP-Status oder 000
     curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$1" 2>/dev/null || echo 000
 }
 
-msg "1/7 Basis-Pakete (curl, git, sudo, python3, jq)"
+msg "1/7 Basis-Pakete (curl, git, sudo, python3, jq, rsync)"
 apt-get update -qq
+# rsync: braucht der ODS-Installer beim Upgrade bestehender Installationen
 apt-get install -y --no-install-recommends \
-    curl git sudo python3 jq ca-certificates gnupg lsb-release
+    curl git sudo python3 jq ca-certificates gnupg lsb-release rsync
 
 msg "2/7 User '${ODS_USER}' anlegen (ODS-Installer verweigert root)"
 if ! id "$ODS_USER" >/dev/null 2>&1; then
