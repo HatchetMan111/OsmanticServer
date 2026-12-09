@@ -378,6 +378,7 @@ run qm create "$VMID" \
     --memory "$RAM_MB" \
     --scsihw virtio-scsi-pci \
     --net0 "virtio,bridge=${BRIDGE}" \
+    --agent enabled=1 \
     --serial0 socket \
     --vga serial0 \
     --tags "$APP"

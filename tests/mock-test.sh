@@ -175,6 +175,7 @@ rc=$?
 [ "$rc" = "0" ] || { FAIL=$((FAIL+1)); echo "  ✗ VM-Script-Exit $rc"; tail -n 40 "${WORK}/c.out"; }
 assert_contains "${WORK}/c.out" "[dry-run] qm create 999" "VM mit nächster freier ID (dry)"
 assert_contains "${WORK}/c.out" "--name ODS" "VM-Name 'ODS'"
+assert_contains "${WORK}/c.out" "--agent enabled=1" "Guest-Agent aktiviert (sonst liefert qm agent keine IP)"
 assert_contains "${WORK}/c.out" "[dry-run] qm set 999 --pci0 0000:01:00.0" "GPU-Passthrough als Schritt gezeigt"
 assert_contains "${WORK}/c.out" "local-lvm" "VM-Storage local-lvm"
 if [ -f /tmp/ods-vm-user.yaml ]; then
