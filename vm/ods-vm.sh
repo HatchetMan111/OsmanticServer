@@ -168,7 +168,8 @@ try:
     d = json.load(sys.stdin)
 except Exception:
     sys.exit(0)
-for iface in d.get("result", []):
+ifaces = d if isinstance(d, list) else d.get("result", [])
+for iface in ifaces:
     if iface.get("name") == "lo":
         continue
     for a in iface.get("ip-addresses", []):
@@ -187,6 +188,15 @@ write_cloudinit_userdata() {  # $1 = Zieldatei (::@@TOKENS@@ werden ersetzt)
 #cloud-config
 # ODS-VM Erstinstallation (generiert von vm/ods-vm.sh – nicht von Hand editieren)
 package_update: true
+# SSH-Key direkt in der Userdata (PVE-meta public-keys kommt bei cicustom
+# nachweislich nicht immer im Gast an → authorized_keys sonst leer).
+users:
+  - name: ubuntu
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    lock_passwd: false
+    ssh_authorized_keys:
+      - @@SSH_KEY@@
 packages:
   - git
   - curl
@@ -241,6 +251,11 @@ YAML
         -e "s|@@ODS_MODE@@|$ODS_MODE|g" \
         -e "s|@@ODS_TIER@@|$ODS_TIER|g" \
         "$1"
+    # SSH-Key (Base64 enthält weder | noch &) der users:-Sektion einsetzen;
+    # Fallback-Token bleibt sonst als @@SSH_KEY@@ sichtbar (Mock fängt das).
+    if [ -n "${SSH_KEY_CONTENT:-}" ]; then
+        sed -i "s|@@SSH_KEY@@|${SSH_KEY_CONTENT}|g" "$1"
+    fi
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -355,6 +370,7 @@ else
 fi
 
 msg "3/6 Cloud-Init-Userdata erzeugen"
+SSH_KEY_CONTENT="$(head -n 1 "$SSH_PUBKEY" 2>/dev/null | tr -d '\r' || true)"
 write_cloudinit_userdata "$SNIPPET_TMP"
 SNIPPET_DIR="/var/lib/vz/snippets"
 if [ "$DRY_RUN" = "1" ]; then

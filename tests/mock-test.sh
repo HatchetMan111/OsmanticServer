@@ -181,6 +181,7 @@ assert_contains "${WORK}/c.out" "local-lvm" "VM-Storage local-lvm"
 if [ -f /tmp/ods-vm-user.yaml ]; then
     assert_absent /tmp/ods-vm-user.yaml "@@" "Cloud-Init-YAML: alle @@TOKENS@@ ersetzt"
     assert_contains /tmp/ods-vm-user.yaml 'ODS_MODE="cpu"' "Cloud-Init: Modus eingesetzt"
+    assert_contains /tmp/ods-vm-user.yaml 'ssh-ed25519 AAAA mock' "Cloud-Init: SSH-Key in users:-Sektion eingebettet"
 fi
 
 note "Ergebnis: ${PASS} bestanden, ${FAIL} fehlgeschlagen (Workdir: ${WORK})"
