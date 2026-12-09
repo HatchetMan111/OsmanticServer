@@ -11,7 +11,7 @@
 #  (siehe README, Abschnitt "GPU-Passthrough").
 #
 #  Einzeiler auf dem Proxmox-Host (root):
-#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/ODS-Proxmox/main/vm/ods-vm.sh)"
+#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OsmanticServer/main/vm/ods-vm.sh)"
 #
 #  Update:         Einzeiler erneut ausführen (VM existiert → Cloud-Init/
 #                  Setup wird nicht erneut durchlaufen; stattdessen nur
@@ -25,7 +25,7 @@ set -euo pipefail
 # ── Variablen (per Env überschreibbar) ─────────────────────────────────────
 APP="ods"
 APP_TITLE="ODS"
-GH_REPO="HatchetMan111/ODS-Proxmox"
+GH_REPO="HatchetMan111/OsmanticServer"
 RAW_BASE="https://raw.githubusercontent.com/${GH_REPO}/main"
 UPSTREAM_GIT="https://github.com/Osmantic/ODS"
 UPSTREAM_PIN="84dd3f169bdfd6da82ecd26f95c869af0add097e"
@@ -195,7 +195,7 @@ write_files:
         bash -lc "cd '${SRC}/ods' && ./install.sh ${ARGS[*]}"
       # systemd-Wrapper (Repo-Datei), falls erreichbar; sonst greift die
       # Docker-Restart-Policy der Container (restart: unless-stopped).
-      if curl -fsSL "https://raw.githubusercontent.com/HatchetMan111/ODS-Proxmox/main/systemd/ods.service" -o /etc/systemd/system/ods.service; then
+      if curl -fsSL "https://raw.githubusercontent.com/HatchetMan111/OsmanticServer/main/systemd/ods.service" -o /etc/systemd/system/ods.service; then
         systemctl daemon-reload && systemctl enable ods.service || true
       fi
       echo "ODS-VM-Setup abgeschlossen."

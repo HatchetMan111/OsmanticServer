@@ -29,13 +29,13 @@ ausprobieren“ reicht der LXC.
 ### LXC (CPU / Cloud)
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/ODS-Proxmox/main/install/ods.sh)"
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OsmanticServer/main/install/ods.sh)"
 ```
 
 ### VM (GPU)
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/ODS-Proxmox/main/vm/ods-vm.sh)"
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OsmanticServer/main/vm/ods-vm.sh)"
 ```
 
 Beide Scripts:
@@ -129,10 +129,10 @@ Einzeiler setzen. Container-interne Image-Aktualisierung macht
 
 ```bash
 # LXC komplett löschen (CT + alle Daten: Chats, Modelle, .env – Rückfrage, mit ODS_YES=1 ohne):
-ODS_UNINSTALL=1 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/ODS-Proxmox/main/install/ods.sh)"
+ODS_UNINSTALL=1 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OsmanticServer/main/install/ods.sh)"
 
 # VM komplett löschen:
-ODS_UNINSTALL=1 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/ODS-Proxmox/main/vm/ods-vm.sh)"
+ODS_UNINSTALL=1 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OsmanticServer/main/vm/ods-vm.sh)"
 ```
 
 Wer nur den ODS-Stack (nicht den CT) entfernen will: im Gast

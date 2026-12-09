@@ -8,7 +8,7 @@
 #  und ohne Cloud (vollständig lokal). Für GPU-Inferenz gibt es vm/ods-vm.sh.
 #
 #  Einzeiler auf dem Proxmox-Host (root):
-#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/ODS-Proxmox/main/install/ods.sh)"
+#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OsmanticServer/main/install/ods.sh)"
 #
 #  Update:        Einzeiler erneut ausführen (idempotent)
 #  Deinstallation: ODS_UNINSTALL=1 bash -c "$(wget -qLO - .../install/ods.sh)"
@@ -27,7 +27,7 @@ set -euo pipefail
 # ── Variablen (per Env überschreibbar) ─────────────────────────────────────
 APP="ods"
 APP_TITLE="ODS"
-GH_REPO="HatchetMan111/ODS-Proxmox"
+GH_REPO="HatchetMan111/OsmanticServer"
 RAW_BASE="https://raw.githubusercontent.com/${GH_REPO}/main"
 UPSTREAM_GIT="https://github.com/Osmantic/ODS"
 # Pin des Upstream-Mains für reproduzierbare Installationen (2026-12-09);
