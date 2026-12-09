@@ -229,7 +229,14 @@ write_files:
       if [ -d "${SRC}/.git" ]; then
         runuser -u "$ODS_USER" -- git -C "$SRC" fetch --all --prune -q
       else
-        runuser -u "$ODS_USER" -- git clone https://github.com/Osmantic/ODS.git "$SRC"
+        # DNS/Network beim Erststart kann hinterherhinken (im Testlauf:
+        # "Could not resolve host: github.com") → warten + bis 5 Versuche.
+        for attempt in 1 2 3 4 5; do
+          getent hosts github.com >/dev/null || sleep 10
+          if runuser -u "$ODS_USER" -- git clone https://github.com/Osmantic/ODS.git "$SRC"; then break; fi
+          [ "$attempt" = "5" ] && exit 1
+          rm -rf "$SRC"; sleep 10
+        done
       fi
       runuser -u "$ODS_USER" -- git -C "$SRC" checkout --force "$ODS_REF"
       ARGS=(--non-interactive --lan --no-pixel --with-webui --no-hermes
