@@ -56,6 +56,7 @@ CFG
         exit 0 ;;
     exec)
         case "$*" in
+            *dashboard-login*) printf 'One-time link:\n  http://10.0.0.5:3011/#ods-login=TESTTOKEN123\n' ;;
             *"hostname -I"*) echo "10.0.0.5" ;;
             *) echo "[stub] pct exec ok: $*" ;;
         esac
@@ -125,6 +126,7 @@ run_as_fake_root() {  # $1 = Logprefix
             ODS_LOCAL_CT_SCRIPT="${REPO}/install/ct-setup.sh" \
             ODS_LOCAL_SERVICE="${REPO}/systemd/ods.service" \
             ODS_CONFIG_FILE="${ODS_CONFIG_FILE:-}" \
+            ODS_LOGIN_FILE="${ODS_LOGIN_FILE:-}" \
             ODS_LOG="${WORK}/host.log" \
             bash "${REPO}/install/ods.sh" > "${WORK}/$1.out" 2>&1
     else
@@ -132,6 +134,7 @@ run_as_fake_root() {  # $1 = Logprefix
         env PATH="${STUBBIN}:$PATH" STUB_LOG="$STUB_LOG" STUB_STATE="$STUB_STATE" \
             STUB_EXISTING="${STUB_EXISTING:-0}" HOME="$WORK" \
             ODS_CONFIG_FILE="${ODS_CONFIG_FILE:-}" \
+            ODS_LOGIN_FILE="${ODS_LOGIN_FILE:-}" \
             ODS_LOG="${WORK}/host.log" ODS_LOCAL_CT_SCRIPT="${REPO}/install/ct-setup.sh" \
             ODS_LOCAL_SERVICE="${REPO}/systemd/ods.service" ODS_DRY_RUN=1 \
             bash "${REPO}/install/ods.sh" > "${WORK}/$1.out" 2>&1
@@ -140,7 +143,7 @@ run_as_fake_root() {  # $1 = Logprefix
 
 note "Szenario A: frischer LXC (Stub-Host, Fake-Root)"
 rm -f "${STUB_STATE}/created"; : > "$STUB_LOG"
-STUB_EXISTING=0 run_as_fake_root a
+STUB_EXISTING=0 ODS_LOGIN_FILE="${WORK}/login.txt" run_as_fake_root a
 rc=$?
 [ "$rc" = "0" ] || { FAIL=$((FAIL+1)); echo "  ✗ Installer-Exit $rc"; tail -n 40 "${WORK}/a.out"; }
 assert_contains "$STUB_LOG" "pvesh get /cluster/nextid" "nächste freie ID ermittelt"
@@ -154,6 +157,9 @@ assert_contains "$STUB_LOG" "local-lvm:32" "Storage local-lvm (Thin-Pool) gewäh
 assert_contains "$STUB_LOG" "pct push 999" "Setup-Skript in CT gepusht"
 assert_contains "$STUB_LOG" "pct exec 999" "Installation im CT ausgeführt"
 assert_contains "${WORK}/a.out" "http://10.0.0.5:3011" "finale Dashboard-URL = Remote/Login-Port 3011 (3001 ist loopback im Gast)"
+assert_contains "${WORK}/a.out" "DASHBOARD-PASSWORT VERGEBEN" "Login-Box mit Passwort-vergeben-Hinweis am Ende"
+assert_contains "${WORK}/a.out" "http://10.0.0.5:3011/#ods-login=TESTTOKEN123" "frischer Login-Link prominent in der Ausgabe"
+assert_contains "${WORK}/login.txt" "TESTTOKEN123" "Login-Link in Datei gespeichert (ODS_LOGIN_FILE)"
 # generiertes ct-setup ohne Token-Reste?
 if [ -f /tmp/ods-ct-setup.sh ]; then
     assert_absent /tmp/ods-ct-setup.sh "@@" "ct-setup: alle @@TOKENS@@ ersetzt"

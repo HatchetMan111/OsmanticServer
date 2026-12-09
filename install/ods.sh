@@ -102,6 +102,7 @@ DEBUG="${ODS_DEBUG:-0}"
 UNINSTALL="${ODS_UNINSTALL:-0}"
 YES="${ODS_YES:-0}"
 HOST_LOG="${ODS_LOG:-/var/log/ods-install.log}"
+LOGIN_FILE="${ODS_LOGIN_FILE:-/root/ods-dashboard-login.txt}"  # frischer Dashboard-Login-Link am Ende
 CT_LOG="/var/log/ods-install.log"
 CT_PAYLOAD="/root/ods-ct-setup.sh"
 CT_SERVICE="/root/ods.service"
@@ -578,6 +579,25 @@ else
     warn "Open WebUI unter http://${IP}:${WEBUI_PORT} (noch) nicht erreichbar – im CT prüfen: pct exec $CTID -- runuser -u ods -- ods status"
 fi
 
+# ── Dashboard-Login-Link frisch holen (10 Min. gültig, einmalig nutzbar) ──
+# Es gibt kein vorgegebenes Dashboard-Passwort: Der Link lässt den User im
+# Browser sein eigenes Passwort wählen. Darum erst JETZT erzeugen (nicht
+# schon im CT-Setup) und als Letztes prominent ausgeben + in Datei sichern.
+LOGIN_URL=""
+if [ "$DRY_RUN" != "1" ]; then
+    login_out="$(pct exec "$CTID" -- runuser -u ods -- env HOME=/home/ods bash -lc 'cd /home/ods/ods && (ods dashboard-login || ./ods-cli dashboard-login)' 2>&1 || true)"
+    LOGIN_URL="$(printf '%s' "$login_out" | grep -oE "https?://[^[:space:]\"']+#ods-login=[A-Za-z0-9_-]+" | grep ":${REMOTE_PORT}/" | head -n 1 || true)"
+    [ -n "$LOGIN_URL" ] || LOGIN_URL="$(printf '%s' "$login_out" | grep -oE "https?://[^[:space:]\"']+#ods-login=[A-Za-z0-9_-]+" | head -n 1 || true)"
+    if [ -n "$LOGIN_URL" ]; then
+        {
+            printf 'ODS Dashboard-Login-Link (10 Min. gueltig, einmalig nutzbar – dort eigenes Passwort waehlen)\n'
+            printf 'Erzeugt: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo manuell)"
+            printf '%s\n' "$LOGIN_URL"
+            printf 'Neu erzeugen (10 Min. abgelaufen?): pct exec %s -- runuser -u ods -- ods dashboard-login\n' "$CTID"
+        } > "$LOGIN_FILE" 2>/dev/null && chmod 600 "$LOGIN_FILE" 2>/dev/null || true
+    fi
+fi
+
 msg "8/8 Zusammenfassung"
 echo "───────────────────────────────────────────────────────────"
 ok "$APP_TITLE installiert"
@@ -596,4 +616,14 @@ echo "  Dashboard-Login: pct exec $CTID -- runuser -u ods -- ods dashboard-login
 echo "  Status         : pct exec $CTID -- runuser -u ods -- ods status"
 echo "  Update         : Einzeiler erneut ausführen"
 echo "  Deinstallation : ODS_UNINSTALL=1 bash -c \"\$(wget -qLO - $RAW_BASE/install/ods.sh)\""
+echo "───────────────────────────────────────────────────────────"
+echo "  ★ DASHBOARD-PASSWORT VERGEBEN (kein vorgegebenes Passwort nötig):"
+if [ -n "$LOGIN_URL" ]; then
+    echo "  Login-Link (10 Min. gültig, einmalig – dort eigenes Passwort wählen):"
+    echo "  $LOGIN_URL"
+    [ -f "$LOGIN_FILE" ] && echo "  Link auch gespeichert: $LOGIN_FILE"
+else
+    echo "  Login-Link erzeugen (10 Min. gültig, einmalig – dort Passwort wählen):"
+    echo "  pct exec $CTID -- runuser -u ods -- ods dashboard-login"
+fi
 echo "───────────────────────────────────────────────────────────"

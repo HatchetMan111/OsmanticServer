@@ -79,8 +79,13 @@ Image-Download (~1 GB) und Cloud-Init-Erststart.
 Danach im Browser öffnen: **Dashboard** `http://<IP>:3011` zur Verwaltung
 (Port `3001` bindet ODS nur loopback *im* Gast — von außen ist es der
 Remote-/Login-Port `3011`), **Open WebUI** `http://<IP>:3000` zum Chatten.
-Für den Login am Remote-Dashboard erzeugt `ods dashboard-login` im Gast
-einen (zeitlich begrenzten) Sign-in-Link.
+
+**Passwort:** Es gibt kein vorgegebenes Dashboard-Passwort. Der Installer
+gibt am aller Ende einen frischen **Login-Link** aus (10 Minuten gültig,
+einmalig nutzbar) und speichert ihn zusätzlich in
+`/root/ods-dashboard-login.txt` bzw. `/root/ods-vm-dashboard-login.txt`.
+Link im Browser öffnen → dort das eigene Passwort wählen. Abgelaufen?
+Jederzeit neu erzeugen mit `ods dashboard-login` im Gast.
 
 ## Einrichtung (Wizard) & gespeicherte Konfiguration
 
@@ -225,7 +230,8 @@ Der Installer erkennt die GPU beim Erststart und wählt Tier/Modell danach.
   klont ODS auf einen **gepinnten Commit**. `main` von ODS ist ein
   unsignierter Entwicklungsstand — `ODS_REF` bewusst pinnen und die
   [Security Advisories](https://github.com/Osmantic/ODS/security/advisories) prüfen.
-- Installer-Logs enthalten die Dashboard-Login-Ausgabe — wie Passwörter behandeln.
+- Die Dashboard-Login-Link-Datei (`/root/ods-dashboard-login.txt` bzw. VM-Pendant)
+  enthält einen gültigen Einmal-Link — wie ein Passwort behandeln (Rechte `600`).
 - Dienste binden per `--lan` an `0.0.0.0` (im eigenen LAN gewollt); das
   Dashboard-Hauptport `3001` bleibt loopback im Gast, der LAN-Zugriff läuft
   über den Login-Port `3011`.

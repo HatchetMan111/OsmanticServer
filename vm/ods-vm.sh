@@ -99,6 +99,7 @@ DEBUG="${ODS_DEBUG:-0}"
 UNINSTALL="${ODS_UNINSTALL:-0}"
 YES="${ODS_YES:-0}"
 HOST_LOG="${ODS_LOG:-/var/log/ods-vm-install.log}"
+LOGIN_FILE="${ODS_LOGIN_FILE:-/root/ods-vm-dashboard-login.txt}"  # frischer Dashboard-Login-Link am Ende
 SNIPPET_TMP="/tmp/ods-vm-user.yaml"
 
 # ── Host-Profil (adaptive Defaults, z. B. Entwickler-Machine mit 4 CPU / 8 GB) ──
@@ -411,6 +412,43 @@ http_any() {
     code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$1" 2>/dev/null || echo 000)"
     case "$code" in 200|301|302|307|308|401|403) return 0 ;; *) return 1 ;; esac
 }
+fetch_login_url() {  # $1 = VM-IP → frischer Dashboard-Login-Link (stdout, leer wenn nicht erhältlich)
+    [ -n "${1:-}" ] || return 0
+    [ "$DRY_RUN" = "1" ] && return 0
+    local out url=""
+    out="$(ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new "${VM_USER}@$1" \
+        "sudo -u ods env HOME=/home/ods bash -lc 'cd /home/ods/ods && (ods dashboard-login || ./ods-cli dashboard-login)'" 2>/dev/null || true)"
+    url="$(printf '%s' "$out" | grep -oE "https?://[^[:space:]\"']+#ods-login=[A-Za-z0-9_-]+" | grep ":${REMOTE_PORT}/" | head -n 1 || true)"
+    [ -n "$url" ] || url="$(printf '%s' "$out" | grep -oE "https?://[^[:space:]\"']+#ods-login=[A-Za-z0-9_-]+" | head -n 1 || true)"
+    if [ -n "$url" ]; then
+        {
+            printf 'ODS Dashboard-Login-Link (10 Min. gueltig, einmalig nutzbar – dort eigenes Passwort waehlen)\n'
+            printf 'Erzeugt: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo manuell)"
+            printf '%s\n' "$url"
+            printf 'Neu erzeugen: ssh %s@%s "ods dashboard-login" (10 Min. abgelaufen?)\n' "$VM_USER" "$1"
+        } > "$LOGIN_FILE" 2>/dev/null && chmod 600 "$LOGIN_FILE" 2>/dev/null || true
+    fi
+    printf '%s' "$url"
+}
+print_login_box() {  # $1 = VM-IP (darf leer sein)
+    local url=""
+    url="$(fetch_login_url "${1:-}")"
+    echo "───────────────────────────────────────────────────────────"
+    echo "  ★ DASHBOARD-PASSWORT VERGEBEN (kein vorgegebenes Passwort nötig):"
+    if [ -n "$url" ]; then
+        echo "  Login-Link (10 Min. gültig, einmalig – dort eigenes Passwort wählen):"
+        echo "  $url"
+        [ -f "$LOGIN_FILE" ] && echo "  Link auch gespeichert: $LOGIN_FILE"
+    else
+        echo "  Login-Link erzeugen (10 Min. gültig, einmalig – dort Passwort wählen):"
+        if [ -n "${1:-}" ]; then
+            echo "  ssh ${VM_USER}@$1 'ods dashboard-login'"
+        else
+            echo "  ssh ${VM_USER}@<vm-ip> 'ods dashboard-login'   (IP: qm agent $VMID network-get-interfaces)"
+        fi
+    fi
+    echo "───────────────────────────────────────────────────────────"
+}
 write_cloudinit_userdata() {  # $1 = Zieldatei (::@@TOKENS@@ werden ersetzt)
     cat > "$1" <<'YAML'
 #cloud-config
@@ -606,6 +644,7 @@ if [ -n "$existing_vm" ]; then
     [ -n "$IP" ] && echo "  VM-IP: $IP" || echo "  VM-IP: (Guest-Agent noch ohne Antwort – qm terminal $VMID oder Router-DHCP)"
     [ -n "$IP" ] && http_any "http://${IP}:${REMOTE_PORT}/" && ok "ODS-Dashboard (Login): http://${IP}:${REMOTE_PORT}" \
         || warn "Dashboard (noch) nicht antwortend – Erstinstallation/Modelldownload in der VM läuft evtl. noch: ssh ${VM_USER}@<vm-ip> 'tail -f /var/log/ods-install.log'"
+    print_login_box "$IP"
     exit 0
 fi
 
@@ -740,3 +779,4 @@ if [ -n "$IP" ] && http_any "http://${IP}:${REMOTE_PORT}/"; then
 else
     warn "Dashboard antwortet noch nicht – normal beim Erststart (Cloud-Init/Modelldownload in der VM, Log s. o.)"
 fi
+print_login_box "$IP"

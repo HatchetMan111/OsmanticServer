@@ -180,17 +180,15 @@ fi
 systemctl --no-pager --lines=0 status ods.service docker.service || true
 docker ps --format '  {{.Names}}\t{{.Status}}\t{{.Ports}}' || true
 
-msg "7/7 Install-Summary + Dashboard-Login ausgeben"
+msg "7/7 Install-Summary ausgeben"
 if [ -f "${ODS_HOME}/ods-install-summary.json" ]; then
     echo "--- ${ODS_HOME}/ods-install-summary.json ---"
     cat "${ODS_HOME}/ods-install-summary.json"
     echo
 fi
-# Erzeugt einen (kurzlebigen) Sign-in-Link für das Remote-Dashboard (:3011).
-# Die Ausgabe landet im Install-Log — wie ein Passwort behandeln.
-runuser -u "$ODS_USER" -- env HOME="$ODS_HOME" \
-    bash -lc "cd '${ODS_HOME}/ods' && (ods dashboard-login || ./ods-cli dashboard-login)" 2>&1 \
-    | tail -n 30 || warn "'ods dashboard-login' nicht verfügbar – später im CT ausführen: ods dashboard-login"
+# Den Dashboard-Login-Link erzeugt der Host-Installer erst am aller Ende
+# frisch (10-Minuten-Gültigkeit) und gibt ihn prominent aus – hier würde
+# er nur ablaufen. Neu erzeugen jederzeit: ods dashboard-login
 
 echo
 echo "ODS-Setup im Container abgeschlossen: ${LOG}"
