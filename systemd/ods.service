@@ -1,0 +1,32 @@
+# ODS (Osmantic Deployment System) – systemd-Wrapper für den Proxmox-LXC.
+# Wird vom Installer (install/ods.sh) in den Container gepusht und dort nach
+# /etc/systemd/system/ods.service installiert (install/ct-setup.sh).
+#
+# Zweck: Beim Container-Start den ODS-Stack (Docker Compose) über die
+# upstream-eigene CLI ("ods start") hochfahren. Die Container selbst haben
+# zusätzlich "restart: unless-stopped" – Docker allein würde nach einem
+# Reboot also auch ohne diese Unit wieder starten; die Unit ist die
+# dokumentierte, reboot-sichere Kanonik (entspricht dem Community-Scripts-
+# Muster: systemctl enable + After=network-online.target).
+[Unit]
+Description=ODS (Osmantic Deployment System) stack
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=ods
+Environment=HOME=/home/ods
+WorkingDirectory=/home/ods/ods
+# Upstream-CLI bevorzugen (wird beim Install in den PATH gelegt), sonst die
+# Install-Kopie im Runtime-Verzeichnis ~/ods direkt ansprechen.
+ExecStart=/bin/bash -lc 'if command -v ods >/dev/null 2>&1; then ods start; else ./ods-cli start; fi'
+ExecStop=/bin/bash -lc 'if command -v ods >/dev/null 2>&1; then ods stop; else ./ods-cli stop; fi'
+TimeoutStartSec=900
+TimeoutStopSec=300
+
+[Install]
+WantedBy=multi-user.target
