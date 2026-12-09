@@ -60,7 +60,7 @@ Image-Download (~1 GB) und Cloud-Init-Erststart.
 ✔ ODS installiert
   CT-ID      : 206 (ods)
   IP         : 192.168.178.141
-  Dashboard  : http://192.168.178.141:3001
+  Dashboard  : http://192.168.178.141:3011  (Login nötig; lokal im CT: Port 3001 loopback)
   Open WebUI : http://192.168.178.141:3000
   Upstream   : https://github.com/Osmantic/ODS @ 84dd3f16…
   Modus      : cpu (lokal, keine Cloud – außer Modus cloud)
@@ -74,10 +74,11 @@ Image-Download (~1 GB) und Cloud-Init-Erststart.
 ───────────────────────────────────────────────────────────
 ```
 
-Danach im Browser öffnen: **Dashboard** `http://<IP>:3001` zur Verwaltung,
-**Open WebUI** `http://<IP>:3000` zum Chatten. Für den Login am
-Remote-Dashboard erzeugt `ods dashboard-login` im Container einen
-(zeitlich begrenzten) Sign-in-Link.
+Danach im Browser öffnen: **Dashboard** `http://<IP>:3011` zur Verwaltung
+(Port `3001` bindet ODS nur loopback *im* Gast — von außen ist es der
+Remote-/Login-Port `3011`), **Open WebUI** `http://<IP>:3000` zum Chatten.
+Für den Login am Remote-Dashboard erzeugt `ods dashboard-login` im Gast
+einen (zeitlich begrenzten) Sign-in-Link.
 
 ## Variablen (als Env-Prefix vor dem Einzeiler)
 
@@ -91,7 +92,8 @@ Beide Scripts (VM-Script nur mit `VMID` statt `CTID`):
 | `DISK_GB` | `32` (LXC) / `80` (VM) | rootfs/Disk in GB |
 | `STORAGE` | auto | Storage-ID; auto bevorzugt `local-lvm`, sonst `local` |
 | `BRIDGE` | `vmbr0` | Netzwerk-Bridge (DHCP) |
-| `PORT` | `3001` | ODS-Dashboard-Port |
+| `PORT` | `3001` | ODS-Dashboard lokal im Gast (loopback, nur interne Prüfung) |
+| `REMOTE_PORT` | `3011` | ODS-Dashboard Remote/Login — die LAN-erreichbare URL |
 | `WEBUI_PORT` | `3000` | Open WebUI-Port |
 | `ODS_MODE` | `cpu` | `cpu` = lokal ohne GPU · `cloud` = LiteLLM + Provider-API-Keys (Keys danach in der VM/CT-`.env` eintragen) |
 | `ODS_TIER` | auto | Modell-Tier: `0`=2B (minimal), `1`=9B … `4`. Im LXC nur `0`/`1` sinnvoll; in der VM erkennt ODS die GPU selbst |
@@ -145,7 +147,7 @@ für `docker.service` und die Wrapper-Unit `ods.service`
 (`Restart`-Verhalten über die Compose-Policy `restart: unless-stopped`),
 `After=network-online.target` in der Unit. Der CT startet aus `firewall=0`
 heraus – wer die PVE-Firewall nutzen will, aktiviert sie in der CT-Konfig
-und gibt die Ports `3000`/`3001` frei.
+und gibt die Ports `3000`/`3011` frei.
 
 Nützliche Befehle (LXC; in der VM ohne `pct exec … -- runuser …` als User `ods`):
 
@@ -188,7 +190,8 @@ Der Installer erkennt die GPU beim Erststart und wählt Tier/Modell danach.
   [Security Advisories](https://github.com/Osmantic/ODS/security/advisories) prüfen.
 - Installer-Logs enthalten die Dashboard-Login-Ausgabe — wie Passwörter behandeln.
 - Dienste binden per `--lan` an `0.0.0.0` (im eigenen LAN gewollt); das
-  Dashboard ist zusätzlich über Port `3011` mit Login abgesichert.
+  Dashboard-Hauptport `3001` bleibt loopback im Gast, der LAN-Zugriff läuft
+  über den Login-Port `3011`.
 - ODS selbst meldet upstreams „keine Telemetrie“; Websuche/Cloud-Modelle
   senden nur dann Daten an externe Dienste, wenn du sie aktivierst.
 

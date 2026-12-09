@@ -41,7 +41,8 @@ ODS_TIER="${ODS_TIER:-}"           # leer = Auto | 0 (2B) | 1 (9B) | 2..4 (nur m
 
 CTID="${CTID:-}"                   # leer → nächste freie ID
 HN="$APP"                          # Containername/Hostname: ods
-PORT="${PORT:-3001}"               # ODS-Dashboard (primäre Web-UI)
+PORT="${PORT:-3001}"               # ODS-Dashboard lokal im Gast (loopback – nur interne Prüfung!)
+REMOTE_PORT="${REMOTE_PORT:-3011}" # ODS-Dashboard Remote/Login (LAN-erreichbar, primäre URL)
 WEBUI_PORT="${WEBUI_PORT:-3000}"   # Open WebUI (Chat)
 CORES="${CORES:-4}"                # vCPUs
 RAM_MB="${RAM_MB:-8192}"           # RAM in MB (Modell + Services; Tier 0 ab 4096)
@@ -322,11 +323,13 @@ fi
 
 msg "6/7 Verifikation vom Host"
 IP="$(ct_ip)"
-FINAL_URL="http://${IP}:${PORT}"
+# Dashboard-Hauptport (3001) bindet ODS nur loopback im Gast; die
+# LAN-erreichbare Dashboard-URL ist der Remote-/Login-Port (3011).
+FINAL_URL="http://${IP}:${REMOTE_PORT}"
 if http_any "$FINAL_URL/"; then
-    ok "ODS-Dashboard erreichbar: $FINAL_URL"
+    ok "ODS-Dashboard (Login) erreichbar: $FINAL_URL"
 else
-    die "ODS-Dashboard nicht erreichbar unter $FINAL_URL – CT-Log ansehen: pct exec $CTID -- tail -n 100 $CT_LOG"
+    die "ODS-Dashboard nicht erreichbar unter $FINAL_URL (lokaler Port $PORT bindet nur loopback im CT) – CT-Log ansehen: pct exec $CTID -- tail -n 100 $CT_LOG"
 fi
 if http_any "http://${IP}:${WEBUI_PORT}/"; then
     ok "Open WebUI erreichbar: http://${IP}:${WEBUI_PORT}"
@@ -339,7 +342,7 @@ echo "────────────────────────�
 ok "$APP_TITLE installiert"
 echo "  CT-ID      : $CTID ($HN)"
 [ "$DRY_RUN" != "1" ] && echo "  IP         : $IP"
-echo "  Dashboard  : $FINAL_URL"
+echo "  Dashboard  : $FINAL_URL  (Login nötig; lokal im CT: Port $PORT loopback)"
 echo "  Open WebUI : http://${IP}:${WEBUI_PORT}"
 echo "  Upstream   : $UPSTREAM_GIT @ $ODS_REF"
 echo "  Modus      : $ODS_MODE${ODS_TIER:+, Tier $ODS_TIER} (lokal, keine Cloud – außer Modus cloud)"

@@ -151,7 +151,7 @@ assert_contains "$STUB_LOG" "nesting=1,keyctl=1" "Docker-Nesting aktiviert"
 assert_contains "$STUB_LOG" "local-lvm:32" "Storage local-lvm (Thin-Pool) gewählt"
 assert_contains "$STUB_LOG" "pct push 999" "Setup-Skript in CT gepusht"
 assert_contains "$STUB_LOG" "pct exec 999" "Installation im CT ausgeführt"
-assert_contains "${WORK}/a.out" "http://10.0.0.5:3001" "finale Dashboard-URL ausgegeben"
+assert_contains "${WORK}/a.out" "http://10.0.0.5:3011" "finale Dashboard-URL = Remote/Login-Port 3011 (3001 ist loopback im Gast)"
 # generiertes ct-setup ohne Token-Reste?
 if [ -f /tmp/ods-ct-setup.sh ]; then
     assert_absent /tmp/ods-ct-setup.sh "@@" "ct-setup: alle @@TOKENS@@ ersetzt"

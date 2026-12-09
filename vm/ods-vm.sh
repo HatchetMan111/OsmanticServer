@@ -36,7 +36,8 @@ ODS_TIER="${ODS_TIER:-}"             # leer = Auto (nach GPU-VRAM) | 0..4
 VMID="${VMID:-}"                     # leer → nächste freie ID (CTs + VMs)
 VM_NAME="ODS"                        # Anzeigename in der PVE-UI
 VM_USER="ubuntu"                     # Cloud-Init-User der VM
-PORT="${PORT:-3001}"                 # ODS-Dashboard
+PORT="${PORT:-3001}"                 # ODS-Dashboard lokal im Gast (loopback – nur intern)
+REMOTE_PORT="${REMOTE_PORT:-3011}"   # ODS-Dashboard Remote/Login (LAN-erreichbar)
 WEBUI_PORT="${WEBUI_PORT:-3000}"     # Open WebUI
 CORES="${CORES:-}"                   # leer → adaptiv: min(Host-CPUs, 8)
 RAM_MB="${RAM_MB:-}"                 # leer → adaptiv nach Host-RAM (s. u.); GPU-RAM zählt separat
@@ -335,7 +336,7 @@ if [ -n "$existing_vm" ]; then
     msg "6/6 Verifikation (best-effort)"
     IP="$(vm_ip)"
     [ -n "$IP" ] && echo "  VM-IP: $IP" || echo "  VM-IP: (Guest-Agent noch ohne Antwort – qm terminal $VMID oder Router-DHCP)"
-    [ -n "$IP" ] && http_any "http://${IP}:${PORT}/" && ok "ODS-Dashboard: http://${IP}:${PORT}" \
+    [ -n "$IP" ] && http_any "http://${IP}:${REMOTE_PORT}/" && ok "ODS-Dashboard (Login): http://${IP}:${REMOTE_PORT}" \
         || warn "Dashboard (noch) nicht antwortend – Erstinstallation/Modelldownload in der VM läuft evtl. noch: ssh ${VM_USER}@<vm-ip> 'tail -f /var/log/ods-install.log'"
     exit 0
 fi
@@ -452,7 +453,7 @@ echo "────────────────────────�
 ok "$APP_TITLE-VM erstellt"
 echo "  VM-ID      : $VMID ($VM_NAME)"
 echo "  IP         : ${IP:-siehe VM (qm terminal $VMID / Router-DHCP)}"
-echo "  Dashboard  : http://${IP:-<vm-ip>}:${PORT}"
+echo "  Dashboard  : http://${IP:-<vm-ip>}:${REMOTE_PORT}  (Login nötig; lokal in der VM: Port $PORT loopback)"
 echo "  Open WebUI : http://${IP:-<vm-ip>}:${WEBUI_PORT}"
 echo "  SSH        : ssh ${VM_USER}@${IP:-<vm-ip>}"
 echo "  Install-Log: ssh ${VM_USER}@<vm-ip> 'tail -f /var/log/ods-install.log' (Erststart: Cloud-Init + Modelldownload)"
@@ -462,8 +463,8 @@ echo "  Host-Log   : $HOST_LOG"
 echo "  GPU später : qm stop $VMID && qm set $VMID --pci0 <pci-id> && qm start $VMID"
 echo "  Deinstall. : ODS_UNINSTALL=1 bash -c \"\$(wget -qLO - $RAW_BASE/vm/ods-vm.sh)\""
 echo "───────────────────────────────────────────────────────────"
-if [ -n "$IP" ] && http_any "http://${IP}:${PORT}/"; then
-    ok "ODS-Dashboard antwortet bereits: http://${IP}:${PORT}"
+if [ -n "$IP" ] && http_any "http://${IP}:${REMOTE_PORT}/"; then
+    ok "ODS-Dashboard antwortet bereits: http://${IP}:${REMOTE_PORT}"
 else
     warn "Dashboard antwortet noch nicht – normal beim Erststart (Cloud-Init/Modelldownload in der VM, Log s. o.)"
 fi
