@@ -64,6 +64,8 @@ Image-Download (~1 GB) und Cloud-Init-Erststart.
   Open WebUI : http://192.168.178.141:3000
   Upstream   : https://github.com/Osmantic/ODS @ 84dd3f16…
   Modus      : cpu (lokal, keine Cloud – außer Modus cloud)
+  Features   : --no-voice --no-workflows --no-rag --no-comfyui --no-hermes --no-opencode
+  Konfig     : /root/.ods-proxmox.conf (Wizard-Werte; löschen = zurück zu Defaults)
   CT-Log     : pct exec 206 -- tail -f /var/log/ods-install.log
   Host-Log   : /var/log/ods-install.log
 
@@ -79,6 +81,37 @@ Danach im Browser öffnen: **Dashboard** `http://<IP>:3011` zur Verwaltung
 Remote-/Login-Port `3011`), **Open WebUI** `http://<IP>:3000` zum Chatten.
 Für den Login am Remote-Dashboard erzeugt `ods dashboard-login` im Gast
 einen (zeitlich begrenzten) Sign-in-Link.
+
+## Einrichtung (Wizard) & gespeicherte Konfiguration
+
+Beim ersten Start auf einem interaktiven Terminal fragt das Script einmalig
+alles ab (`Enter` = Wert in `[Klammern]` übernehmen):
+
+- **Modus** (`cpu` lokal / `cloud`), **Tier** (Modellgröße)
+- **Ressourcen:** vCPUs, RAM, Disk (+ Swap im LXC)
+- **Storage** (aktive Storages nummeriert zur Auswahl, `0`/leer = Auto:
+  `local-lvm` bevorzugt), **Bridge**, Hostname bzw. VM-Name/User
+- **Ports:** Dashboard-Remote (3011) und Open WebUI (3000)
+- **ODS-Features:** Voice, Workflows (n8n), RAG, ComfyUI, Hermes, OpenCode
+  (Standard aus = schlanker Core-Stack; später per `ods enable …` zubuchbar)
+- nur VM: **GPU-Passthrough** (`auto`/`none`/PCI-ID), **SSH-Key-Pfad**, ODS-Ref
+
+Danach fragt es, ob die Auswahl als Standard gespeichert werden soll.
+Gespeichert wird nach `/root/.ods-proxmox.conf` (LXC) bzw.
+`/root/.ods-proxmox-vm.conf` (VM), Rechte `600`. **Jeder weitere Lauf lädt
+diese Datei automatisch** und fragt nur noch: `Enter` = gespeicherte Werte
+übernehmen, `b` = Wizard erneut durchlaufen und dabei Rettungsstand ändern.
+
+Regeln im Detail:
+
+- **Env-Variablen schlagen die Datei** (z. B. `RAM_MB=16384 bash -c …`
+  überschreibt für diesen einen Lauf den gespeicherten Wert).
+- Wizard aus: `ODS_INTERACTIVE=0`, `ODS_YES=1` oder kein TTY
+  (Cron/CI/Pipe) → es gelten gespeicherte Werte bzw. die Defaults.
+- Zurück zu den Defaults: Konfigurationsdatei löschen
+  (`rm /root/.ods-proxmox.conf`).
+- Eigener Ablageort: `ODS_CONFIG_FILE=/pfad/datei` vor dem Einzeiler.
+- Im `ODS_DRY_RUN=1` fragt der Wizard nur bei TTY und **schreibt nichts**.
 
 ## Variablen (als Env-Prefix vor dem Einzeiler)
 
@@ -103,6 +136,10 @@ Beide Scripts (VM-Script nur mit `VMID` statt `CTID`):
 | `ODS_YES=1` | – | Bestätigungs-Prompts (GPU-Passthrough, Deinstall) überspringen |
 | `GPU_PASSTHROUGH` | `auto` | nur VM: `auto` (erstes Anzeige-Gerät, mit Rückfrage) \| `none` \| konkrete PCI-ID, z. B. `0000:01:00.0` |
 | `SSH_PUBKEY` | `~/.ssh/id_ed25519.pub` | nur VM: Cloud-Init-Login-Key |
+| `HN` / `VM_NAME` | `ods` / `ODS` | Hostname des CT bzw. Name der VM (wird vom Wizard gespeichert; Update findet CT/VM darüber wieder) |
+| `ODS_VOICE` / `ODS_WORKFLOWS` / `ODS_RAG` / `ODS_COMFYUI` / `ODS_HERMES` / `ODS_OPENCODE` | `0` | ODS-Features beim Installieren aktivieren (`1`/`0`); Standard aus = Core-Stack |
+| `ODS_INTERACTIVE` | `1` | `0` = Wizard überspringen (gespeicherte Config/Defaults gelten) |
+| `ODS_CONFIG_FILE` | `/root/.ods-proxmox.conf` bzw. `…-vm.conf` | Ablageort der gespeicherten Wizard-Konfiguration |
 
 Beispiele:
 

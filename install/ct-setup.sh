@@ -91,11 +91,12 @@ msg "4/7 ODS-Installer ausführen (Modus: ${MODE}${TIER:+, Tier ${TIER}})"
 #  --no-pixel --with-webui
 #                     Portal/Pixel ist nur für qualifizierte Hosts gedacht;
 #                     im LXC stabil: Open WebUI als Chat-UI
-#  --no-hermes/--no-voice/--no-workflows/--no-rag/--no-comfyui
-#                     schlanker Core-Stack (später per "ods enable …" zubuchbar)
+#  FEATURE_ARGS       vom Host-Wizard gesetzt (z. B. --voice --no-rag …);
+#                     Standard schlanker Core-Stack, Rest per "ods enable"
+#                     oder direkt hier zubuchbar
 #  --llm-backend llama-server   vLLM ist NVIDIA-only, hier CPU
 INSTALL_ARGS=(--non-interactive --lan --no-pixel --with-webui
-              --no-hermes --no-voice --no-workflows --no-rag --no-comfyui
+              @@FEATURE_ARGS@@
               --llm-backend llama-server
               --summary-json "${ODS_HOME}/ods-install-summary.json")
 if [ "$MODE" = "cloud" ]; then

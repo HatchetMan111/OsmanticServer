@@ -29,13 +29,56 @@ GH_REPO="HatchetMan111/OsmanticServer"
 RAW_BASE="https://raw.githubusercontent.com/${GH_REPO}/main"
 UPSTREAM_GIT="https://github.com/Osmantic/ODS"
 UPSTREAM_PIN="84dd3f169bdfd6da82ecd26f95c869af0add097e"
+
+# ── Gespeicherte Konfiguration laden (Wizard, s. u.) ───────────────────────
+# Env-Variablen haben Vorrang: Loader setzt Werte nur in noch leere Variablen.
+CONFIG_FILE="${ODS_CONFIG_FILE:-/root/.ods-proxmox-vm.conf}"
+config_loaded=0
+if [ -f "$CONFIG_FILE" ]; then
+    config_loaded=1
+    while IFS='=' read -r _k _v || [ -n "${_k:-}" ]; do
+        case "${_k:-}" in \#*|"") continue ;; esac
+        _v="${_v#\"}"; _v="${_v%\"}"
+        case "$_k" in
+            ODS_MODE)       [ -n "${ODS_MODE:-}" ]       || ODS_MODE="$_v" ;;
+            ODS_TIER)       [ -n "${ODS_TIER:-}" ]       || ODS_TIER="$_v" ;;
+            ODS_REF)        [ -n "${ODS_REF:-}" ]        || ODS_REF="$_v" ;;
+            CORES)          [ -n "${CORES:-}" ]          || CORES="$_v" ;;
+            RAM_MB)         [ -n "${RAM_MB:-}" ]         || RAM_MB="$_v" ;;
+            DISK_GB)        [ -n "${DISK_GB:-}" ]        || DISK_GB="$_v" ;;
+            STORAGE)        [ -n "${STORAGE:-}" ]        || STORAGE="$_v" ;;
+            BRIDGE)         [ -n "${BRIDGE:-}" ]         || BRIDGE="$_v" ;;
+            VM_NAME)        [ -n "${VM_NAME:-}" ]        || VM_NAME="$_v" ;;
+            VM_USER)        [ -n "${VM_USER:-}" ]        || VM_USER="$_v" ;;
+            PORT)           [ -n "${PORT:-}" ]           || PORT="$_v" ;;
+            REMOTE_PORT)    [ -n "${REMOTE_PORT:-}" ]    || REMOTE_PORT="$_v" ;;
+            WEBUI_PORT)     [ -n "${WEBUI_PORT:-}" ]     || WEBUI_PORT="$_v" ;;
+            GPU_PASSTHROUGH) [ -n "${GPU_PASSTHROUGH:-}" ] || GPU_PASSTHROUGH="$_v" ;;
+            SSH_PUBKEY)     [ -n "${SSH_PUBKEY:-}" ]     || SSH_PUBKEY="$_v" ;;
+            ODS_VOICE)      [ -n "${ODS_VOICE:-}" ]      || ODS_VOICE="$_v" ;;
+            ODS_WORKFLOWS)  [ -n "${ODS_WORKFLOWS:-}" ]  || ODS_WORKFLOWS="$_v" ;;
+            ODS_RAG)        [ -n "${ODS_RAG:-}" ]        || ODS_RAG="$_v" ;;
+            ODS_COMFYUI)    [ -n "${ODS_COMFYUI:-}" ]    || ODS_COMFYUI="$_v" ;;
+            ODS_HERMES)     [ -n "${ODS_HERMES:-}" ]     || ODS_HERMES="$_v" ;;
+            ODS_OPENCODE)   [ -n "${ODS_OPENCODE:-}" ]   || ODS_OPENCODE="$_v" ;;
+        esac
+    done < "$CONFIG_FILE"
+    unset _k _v
+fi
+
 ODS_REF="${ODS_REF:-$UPSTREAM_PIN}"
 ODS_MODE="${ODS_MODE:-cpu}"          # cpu = lokale GPU-Inferenz | cloud = LiteLLM
 ODS_TIER="${ODS_TIER:-}"             # leer = Auto (nach GPU-VRAM) | 0..4
+ODS_VOICE="${ODS_VOICE:-0}"          # Whisper STT + Kokoro TTS
+ODS_WORKFLOWS="${ODS_WORKFLOWS:-0}"  # n8n-Workflows
+ODS_RAG="${ODS_RAG:-0}"              # Qdrant + Embeddings
+ODS_COMFYUI="${ODS_COMFYUI:-0}"      # Bildgenerierung (~34 GB!)
+ODS_HERMES="${ODS_HERMES:-0}"        # Hermes-Agent (braucht 64K Kontext)
+ODS_OPENCODE="${ODS_OPENCODE:-0}"    # OpenCode-Browser-IDE
 
 VMID="${VMID:-}"                     # leer → nächste freie ID (CTs + VMs)
-VM_NAME="ODS"                        # Anzeigename in der PVE-UI
-VM_USER="ubuntu"                     # Cloud-Init-User der VM
+VM_NAME="${VM_NAME:-ODS}"            # Anzeigename in der PVE-UI
+VM_USER="${VM_USER:-ubuntu}"         # Cloud-Init-User der VM
 PORT="${PORT:-3001}"                 # ODS-Dashboard lokal im Gast (loopback – nur intern)
 REMOTE_PORT="${REMOTE_PORT:-3011}"   # ODS-Dashboard Remote/Login (LAN-erreichbar)
 WEBUI_PORT="${WEBUI_PORT:-3000}"     # Open WebUI
@@ -105,6 +148,191 @@ clamp_to_host() {  # CORES/RAM_MB (Globals) auf Host-Maximum klemmen
     if [ "$RAM_MB" -gt "$HOST_MEM_MB" ]; then
         warn "RAM_MB=$RAM_MB > Host-RAM (${HOST_MEM_MB} MB) → klemme auf $DEFAULT_RAM_MB MB (ODS_ALLOW_OVERCOMMIT=1 schaltet die Klemmung ab)"
         RAM_MB="$DEFAULT_RAM_MB"
+    fi
+}
+
+build_feature_args() {  # ODS_FEATURE_*-Flags → upstream-Installerflags
+    FEATURE_ARGS=""
+    if [ "$ODS_VOICE" = "1" ]; then FEATURE_ARGS="$FEATURE_ARGS --voice"; else FEATURE_ARGS="$FEATURE_ARGS --no-voice"; fi
+    if [ "$ODS_WORKFLOWS" = "1" ]; then FEATURE_ARGS="$FEATURE_ARGS --workflows"; else FEATURE_ARGS="$FEATURE_ARGS --no-workflows"; fi
+    if [ "$ODS_RAG" = "1" ]; then FEATURE_ARGS="$FEATURE_ARGS --rag"; else FEATURE_ARGS="$FEATURE_ARGS --no-rag"; fi
+    if [ "$ODS_COMFYUI" = "1" ]; then FEATURE_ARGS="$FEATURE_ARGS --comfyui"; else FEATURE_ARGS="$FEATURE_ARGS --no-comfyui"; fi
+    if [ "$ODS_HERMES" = "1" ]; then FEATURE_ARGS="$FEATURE_ARGS --hermes"; else FEATURE_ARGS="$FEATURE_ARGS --no-hermes"; fi
+    if [ "$ODS_OPENCODE" = "1" ]; then FEATURE_ARGS="$FEATURE_ARGS --opencode"; else FEATURE_ARGS="$FEATURE_ARGS --no-opencode"; fi
+}
+
+# ── Wizard (Einrichtung einmalig, wird in $CONFIG_FILE gespeichert) ───────
+wizard_possible() {
+    [ "${ODS_INTERACTIVE:-1}" = "1" ] || return 1
+    [ "$YES" = "1" ] && return 1
+    [ -t 0 ] && return 0
+    # /dev/tty nur als Device vorhanden reicht nicht (ENXIO ohne
+    # Controlling-Terminal, z. B. in CI/containers) → echt öffnen testen
+    [ -r /dev/tty ] && [ -w /dev/tty ] && (exec </dev/tty) 2>/dev/null
+}
+read_tty() {
+    if [ -r /dev/tty ]; then IFS= read -r REPLY </dev/tty || REPLY=""
+    else IFS= read -r REPLY || REPLY=""; fi
+}
+ask_raw() {
+    printf '  %s [%s]: ' "$1" "$2"
+    read_tty
+    ANS="${REPLY:-$2}"
+}
+valid_pos_int() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; *) [ "$1" -gt 0 ] ;; esac; }
+ask_int() {
+    while :; do
+        ask_raw "$1" "$2"
+        if valid_pos_int "$ANS"; then printf -v "$3" '%s' "$ANS"; return 0; fi
+        warn "'$ANS' ist keine positive Ganzzahl – bitte erneut eingeben"
+    done
+}
+ask_choice() {
+    local _label="$1" _cur="$2" _var="$3"; shift 3
+    while :; do
+        ask_raw "$_label (Optionen: $*)" "$_cur"
+        local _o
+        for _o in "$@"; do
+            if [ "$ANS" = "$_o" ]; then printf -v "$_var" '%s' "$ANS"; return 0; fi
+        done
+        warn "'$ANS' ungültig – bitte eine der Optionen oben wählen"
+    done
+}
+ask_yn() {
+    local _def="n"; [ "$2" = "1" ] && _def="j"
+    while :; do
+        printf '  %s [%s]: ' "$1" "$_def"
+        read_tty
+        case "${REPLY:-}" in
+            "") printf -v "$3" '%s' "$2"; return 0 ;;
+            j|J|y|Y) printf -v "$3" '1'; return 0 ;;
+            n|N) printf -v "$3" '0'; return 0 ;;
+            *) warn "bitte j (ja) oder n (nein) eingeben" ;;
+        esac
+    done
+}
+ask_storage() {
+    local _entries="" _line _name _type _st _rest _n=0 _choice
+    if [ "$DRY_RUN" = "1" ]; then
+        _entries="local-lvm local"
+    else
+        while read -r _name _type _st _rest; do
+            [ "${_st:-}" = "active" ] && _entries="$_entries $_name"
+        done < <(pvesm status 2>/dev/null | tail -n +2)
+        _entries="${_entries# }"
+    fi
+    [ -n "$_entries" ] || { warn "keine aktiven Storages gefunden – Auto-Wahl bleibt"; return 0; }
+    echo "  Aktive Storages:"
+    for _line in $_entries; do _n=$((_n+1)); printf '    %s) %s\n' "$_n" "$_line"; done
+    printf '    0) automatisch (local-lvm bevorzugt)\n'
+    ask_raw "Storage (Nummer, Name oder leer=auto)" "${STORAGE:-auto}"
+    case "$ANS" in
+        ""|auto|0) STORAGE="" ;;
+        *[!0-9]*) STORAGE="$ANS" ;;
+        *)
+            _choice="$ANS"; _n=0
+            for _line in $_entries; do
+                _n=$((_n+1))
+                [ "$_n" = "$_choice" ] && STORAGE="$_line"
+            done
+            [ -n "$STORAGE" ] || warn "Nummer $_choice außerhalb der Liste – Auto-Wahl bleibt"
+            ;;
+    esac
+}
+save_config() {
+    if [ "$DRY_RUN" = "1" ]; then
+        printf '  [dry-run] Konfiguration würde gespeichert: %s\n' "$CONFIG_FILE"
+        return 0
+    fi
+    local _tmp="${CONFIG_FILE}.tmp.$$"
+    {
+        printf '# ODS-Proxmox VM-Konfiguration (Wizard) – %s\n' "$(date '+%Y-%m-%d %H:%M' 2>/dev/null || echo manuell)"
+        printf 'ODS_MODE=%s\n' "$ODS_MODE"
+        printf 'ODS_TIER=%s\n' "$ODS_TIER"
+        printf 'ODS_REF=%s\n' "$ODS_REF"
+        printf 'CORES=%s\n' "$CORES"
+        printf 'RAM_MB=%s\n' "$RAM_MB"
+        printf 'DISK_GB=%s\n' "$DISK_GB"
+        printf 'STORAGE=%s\n' "$STORAGE"
+        printf 'BRIDGE=%s\n' "$BRIDGE"
+        printf 'VM_NAME=%s\n' "$VM_NAME"
+        printf 'VM_USER=%s\n' "$VM_USER"
+        printf 'PORT=%s\n' "$PORT"
+        printf 'REMOTE_PORT=%s\n' "$REMOTE_PORT"
+        printf 'WEBUI_PORT=%s\n' "$WEBUI_PORT"
+        printf 'GPU_PASSTHROUGH=%s\n' "$GPU_PASSTHROUGH"
+        printf 'SSH_PUBKEY=%s\n' "$SSH_PUBKEY"
+        printf 'ODS_VOICE=%s\n' "$ODS_VOICE"
+        printf 'ODS_WORKFLOWS=%s\n' "$ODS_WORKFLOWS"
+        printf 'ODS_RAG=%s\n' "$ODS_RAG"
+        printf 'ODS_COMFYUI=%s\n' "$ODS_COMFYUI"
+        printf 'ODS_HERMES=%s\n' "$ODS_HERMES"
+        printf 'ODS_OPENCODE=%s\n' "$ODS_OPENCODE"
+    } > "$_tmp" && chmod 600 "$_tmp" && mv "$_tmp" "$CONFIG_FILE" \
+        && ok "Konfiguration gespeichert: $CONFIG_FILE (künftige Läufe laden sie automatisch)" \
+        || warn "Konfiguration konnte nicht gespeichert werden ($CONFIG_FILE) – weiter mit den gewählten Werten"
+}
+run_wizard() {
+    local _tier_ans=""
+    msg "Einrichtung – Enter übernimmt den Wert in [eckigen Klammern]"
+    ask_choice "Modus" "$ODS_MODE" ODS_MODE cpu cloud
+    if [ "$ODS_MODE" = "cpu" ]; then
+        ask_choice "Tier (auto, 0=2B minimal, 1=9B, 2-4 je nach GPU-VRAM)" "${ODS_TIER:-auto}" _tier_ans auto 0 1 2 3 4
+        if [ "$_tier_ans" = "auto" ]; then ODS_TIER=""; else ODS_TIER="$_tier_ans"; fi
+    else
+        ODS_TIER=""
+        msg "  Cloud-Modus: API-Keys danach in der .env in der VM eintragen"
+    fi
+    ask_int "vCPUs (Host hat $HOST_CPUS)" "$CORES" CORES
+    ask_int "RAM (MB, Host: $HOST_MEM_MB)" "$RAM_MB" RAM_MB
+    ask_int "Disk (GB)" "$DISK_GB" DISK_GB
+    ask_storage
+    ask_raw "Netzwerk-Bridge" "$BRIDGE"; BRIDGE="$ANS"
+    ask_raw "VM-Name (PVE-UI)" "$VM_NAME"; VM_NAME="$ANS"
+    ask_raw "VM-User (Cloud-Init)" "$VM_USER"; VM_USER="$ANS"
+    ask_int "Dashboard-Remote-Port (Login, LAN)" "$REMOTE_PORT" REMOTE_PORT
+    ask_int "Open-WebUI-Port (Chat)" "$WEBUI_PORT" WEBUI_PORT
+    echo "  ODS-Features (Enter = Standard aus; später per 'ods enable …' in der VM zubuchbar):"
+    ask_yn "Voice (Whisper + Kokoro TTS)" "$ODS_VOICE" ODS_VOICE
+    ask_yn "Workflows (n8n)" "$ODS_WORKFLOWS" ODS_WORKFLOWS
+    ask_yn "RAG (Qdrant/Embeddings)" "$ODS_RAG" ODS_RAG
+    ask_yn "ComfyUI-Bildgenerierung (ca. +34 GB)" "$ODS_COMFYUI" ODS_COMFYUI
+    ask_yn "Hermes-Agent (braucht 64K-Kontext)" "$ODS_HERMES" ODS_HERMES
+    ask_yn "OpenCode-Browser-IDE" "$ODS_OPENCODE" ODS_OPENCODE
+    while :; do
+        ask_raw "GPU-Passthrough (auto=erstes Gerät mit Rückfrage, none=keine, oder PCI-ID z. B. 0000:01:00.0)" "$GPU_PASSTHROUGH"
+        case "$ANS" in
+            auto|none) GPU_PASSTHROUGH="$ANS"; break ;;
+            [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F].[0-9]) GPU_PASSTHROUGH="$ANS"; break ;;
+            *) warn "'$ANS' ungültig – bitte auto, none oder eine PCI-ID (0000:01:00.0) eingeben" ;;
+        esac
+    done
+    ask_raw "SSH-Public-Key (Dateipfad)" "$SSH_PUBKEY"; SSH_PUBKEY="$ANS"
+    ask_raw "ODS-Ref (gepinnter Commit; main = Dev-Stand, v3.0.0-Tag meiden)" "$ODS_REF"; ODS_REF="$ANS"
+    echo "  ───────────────────────────────────────────"
+    printf '  Auswahl: Modus=%s Tier=%s %svCPU/%sMB/%sGB Storage=%s Bridge=%s VM=%s GPU=%s Features[Voice=%s WF=%s RAG=%s Comfy=%s Hermes=%s OC=%s]\n' \
+        "$ODS_MODE" "${ODS_TIER:-auto}" "$CORES" "$RAM_MB" "$DISK_GB" "${STORAGE:-auto}" "$BRIDGE" "$VM_NAME" "$GPU_PASSTHROUGH" \
+        "$ODS_VOICE" "$ODS_WORKFLOWS" "$ODS_RAG" "$ODS_COMFYUI" "$ODS_HERMES" "$ODS_OPENCODE"
+    ask_yn "Diese Konfiguration für künftige Läufe speichern ($CONFIG_FILE)?" 1 ODS_SAVE_CONF
+    [ "$ODS_SAVE_CONF" = "1" ] && save_config
+}
+maybe_wizard() {
+    if ! wizard_possible; then
+        [ "$config_loaded" = "1" ] && ok "Gespeicherte Konfiguration geladen: $CONFIG_FILE (Wizard aus: kein TTY, ODS_INTERACTIVE=0 oder ODS_YES=1)"
+        return 0
+    fi
+    if [ "$config_loaded" = "1" ] && [ -f "$CONFIG_FILE" ]; then
+        echo "  Gespeicherte Konfiguration gefunden ($CONFIG_FILE):"
+        printf '    Modus=%s Tier=%s %svCPU/%sMB/%sGB Storage=%s Bridge=%s VM=%s GPU=%s\n' \
+            "$ODS_MODE" "${ODS_TIER:-auto}" "$CORES" "$RAM_MB" "$DISK_GB" "${STORAGE:-auto}" "$BRIDGE" "$VM_NAME" "$GPU_PASSTHROUGH"
+        printf '  Konfiguration verwenden? [Enter=ja, b=bearbeiten]: '
+        read_tty
+        case "${REPLY:-}" in
+            b|B) run_wizard ;;
+            *) ok "Gespeicherte Konfiguration übernommen" ;;
+        esac
+    else
+        run_wizard
     fi
 }
 
@@ -239,8 +467,7 @@ write_files:
         done
       fi
       runuser -u "$ODS_USER" -- git -C "$SRC" checkout --force "$ODS_REF"
-      ARGS=(--non-interactive --lan --no-pixel --with-webui --no-hermes
-            --no-voice --no-workflows --no-rag --no-comfyui
+      ARGS=(--non-interactive --lan --no-pixel --with-webui @@FEATURE_ARGS@@
             --summary-json "${ODS_HOME}/ods-install-summary.json")
       if [ "$ODS_MODE" = "cloud" ]; then ARGS+=(--cloud);
       elif [ -n "$ODS_TIER" ]; then ARGS+=(--tier "$ODS_TIER"); fi
@@ -257,6 +484,7 @@ YAML
         -e "s|@@ODS_REF@@|$ODS_REF|g" \
         -e "s|@@ODS_MODE@@|$ODS_MODE|g" \
         -e "s|@@ODS_TIER@@|$ODS_TIER|g" \
+        -e "s|@@FEATURE_ARGS@@|${FEATURE_ARGS:-}|g" \
         "$1"
     # SSH-Key (Base64 enthält weder | noch &) der users:-Sektion einsetzen;
     # Fallback-Token bleibt sonst als @@SSH_KEY@@ sichtbar (Mock fängt das).
@@ -295,15 +523,6 @@ if [ "$UNINSTALL" = "1" ]; then
     exit 0
 fi
 
-case "$ODS_MODE" in
-    cpu|cloud) ;;
-    *) die "ODS_MODE muss 'cpu' oder 'cloud' sein (aktuell: '$ODS_MODE')" ;;
-esac
-case "$ODS_TIER" in
-    ""|0|1|2|3|4) ;;
-    *) die "ODS_TIER muss leer (Auto) oder 0..4 sein (aktuell: '$ODS_TIER')" ;;
-esac
-
 if [ "$EUID" -ne 0 ]; then
     [ "$DRY_RUN" = "1" ] && warn "nicht root – Dry-Run zeigt nur die Vorschau" || die "bitte als root ausführen (Proxmox-Host)"
 fi
@@ -325,7 +544,34 @@ fi
 [ -n "$SSH_PUBKEY" ] && [ -f "$SSH_PUBKEY" ] \
     || die "kein SSH-Public-Key gefunden – SSH_PUBKEY=/pfad/key.pub vorgeben oder Key erzeugen: ssh-keygen -t ed25519"
 
-msg "1/6 VM-ID ermitteln"
+msg "1/7 Einrichtung (Wizard/Konfiguration)"
+maybe_wizard
+
+# ── Validierung (nach Wizard, damit dort eingegebene Werte geprüft werden) ─
+case "$ODS_MODE" in
+    cpu|cloud) ;;
+    *) die "ODS_MODE muss 'cpu' oder 'cloud' sein (aktuell: '$ODS_MODE')" ;;
+esac
+case "$ODS_TIER" in
+    ""|0|1|2|3|4) ;;
+    *) die "ODS_TIER muss leer (Auto) oder 0..4 sein (aktuell: '$ODS_TIER')" ;;
+esac
+[ "$ODS_MODE" = "cloud" ] && [ -n "$ODS_TIER" ] && die "ODS_TIER ist im Cloud-Modus wirkungslos – bitte ODS_TIER leer lassen"
+for _v in CORES RAM_MB DISK_GB PORT REMOTE_PORT WEBUI_PORT; do
+    _val="${!_v:-}"
+    valid_pos_int "$_val" || die "$_v muss eine positive Ganzzahl sein (aktuell: '$_val')"
+done
+unset _v _val
+for _v in ODS_VOICE ODS_WORKFLOWS ODS_RAG ODS_COMFYUI ODS_HERMES ODS_OPENCODE; do
+    _val="${!_v:-0}"
+    case "$_val" in 0|1) ;; *) die "$_v muss 0 oder 1 sein (aktuell: '$_val')" ;; esac
+done
+unset _v _val
+[ -n "$SSH_PUBKEY" ] && [ -f "$SSH_PUBKEY" ] \
+    || die "SSH_PUBKEY '$SSH_PUBKEY' nicht gefunden – Pfad im Wizard korrigieren oder SSH_PUBKEY=/pfad/key.pub vorgeben"
+build_feature_args
+
+msg "2/7 VM-ID ermitteln"
 if [ -n "$VMID" ]; then
     id_free "$VMID" || die "VM-ID $VMID ist bereits belegt (VM oder CT)"
     ok "gewählte VM-ID: $VMID"
@@ -355,7 +601,7 @@ if [ -n "$existing_vm" ]; then
         fi
     fi
     run qm start "$VMID" || true
-    msg "6/6 Verifikation (best-effort)"
+    msg "7/7 Verifikation (best-effort)"
     IP="$(vm_ip)"
     [ -n "$IP" ] && echo "  VM-IP: $IP" || echo "  VM-IP: (Guest-Agent noch ohne Antwort – qm terminal $VMID oder Router-DHCP)"
     [ -n "$IP" ] && http_any "http://${IP}:${REMOTE_PORT}/" && ok "ODS-Dashboard (Login): http://${IP}:${REMOTE_PORT}" \
@@ -363,7 +609,7 @@ if [ -n "$existing_vm" ]; then
     exit 0
 fi
 
-msg "2/6 Ubuntu-24.04-Cloud-Image"
+msg "3/7 Ubuntu-24.04-Cloud-Image"
 IMG_PATH="${IMG_DIR}/${IMG_NAME}"
 mkdir -p "$IMG_DIR" 2>/dev/null || true
 # Download direkt (kein run-Wrapper: Datei muss für importdisk existieren)
@@ -376,7 +622,7 @@ else
     ok "Image vorhanden: $IMG_PATH"
 fi
 
-msg "3/6 Cloud-Init-Userdata erzeugen"
+msg "4/7 Cloud-Init-Userdata erzeugen"
 SSH_KEY_CONTENT="$(head -n 1 "$SSH_PUBKEY" 2>/dev/null | tr -d '\r' || true)"
 write_cloudinit_userdata "$SNIPPET_TMP"
 SNIPPET_DIR="/var/lib/vz/snippets"
@@ -391,7 +637,7 @@ fi
 clamp_to_host
 printf '  Host-Profil: %s CPUs / %s MB RAM → VM: %s vCPU / %s MB RAM / %s GB @ %s (Tier: %s)\n' \
     "$HOST_CPUS" "$HOST_MEM_MB" "$CORES" "$RAM_MB" "$DISK_GB" "$STORAGE" "${ODS_TIER:-auto}"
-msg "4/6 VM anlegen: $VMID ('$VM_NAME'): ${CORES} vCPU / ${RAM_MB} MB RAM / ${DISK_GB} GB @ $STORAGE"
+msg "5/7 VM anlegen: $VMID ('$VM_NAME'): ${CORES} vCPU / ${RAM_MB} MB RAM / ${DISK_GB} GB @ $STORAGE"
 run qm create "$VMID" \
     --name "$VM_NAME" \
     --ostype l26 \
@@ -424,7 +670,7 @@ run qm set "$VMID" \
     --cicustom "user=local:snippets/ods-user.yaml"
 ok "Cloud-Init konfiguriert (User: $VM_USER, Key: $SSH_PUBKEY)"
 
-msg "5/6 GPU-Passthrough"
+msg "6/7 GPU-Passthrough"
 candidates="$(gpu_candidates)"
 if [ "$GPU_PASSTHROUGH" = "none" ]; then
     warn "GPU_PASSTHROUGH=none – VM läuft ohne GPU (ODS fällt auf CPU zurück)"
@@ -463,7 +709,7 @@ else
     fi
 fi
 
-msg "6/6 VM starten + Verifikation (best-effort)"
+msg "7/7 VM starten + Verifikation (best-effort)"
 run qm start "$VMID" || die "qm start fehlgeschlagen (siehe Output oben) – häufig: CORES/RAM über Host-Maximum. Fix z. B.: qm set $VMID --cores $HOST_CPUS --memory $DEFAULT_RAM_MB && qm start $VMID"
 IP=""
 if [ "$DRY_RUN" != "1" ]; then
@@ -483,6 +729,8 @@ echo "  SSH        : ssh ${VM_USER}@${IP:-<vm-ip>}"
 echo "  Install-Log: ssh ${VM_USER}@<vm-ip> 'tail -f /var/log/ods-install.log' (Erststart: Cloud-Init + Modelldownload)"
 echo "  Upstream   : $UPSTREAM_GIT @ $ODS_REF"
 echo "  Modus      : $ODS_MODE${ODS_TIER:+, Tier $ODS_TIER}"
+echo "  Features   :${FEATURE_ARGS:-}"
+echo "  Konfig     : $CONFIG_FILE (Wizard-Werte; löschen = zurück zu Defaults)"
 echo "  Host-Log   : $HOST_LOG"
 echo "  GPU später : qm stop $VMID && qm set $VMID --pci0 <pci-id> && qm start $VMID"
 echo "  Deinstall. : ODS_UNINSTALL=1 bash -c \"\$(wget -qLO - $RAW_BASE/vm/ods-vm.sh)\""
