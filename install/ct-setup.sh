@@ -75,6 +75,7 @@ echo "User bereit: $(id "$ODS_USER")"
 
 msg "3/7 ODS-Quellcode auschecken (${ODS_REF})"
 mkdir -p "${ODS_HOME}/src"
+chown "$ODS_USER:$ODS_USER" "${ODS_HOME}/src"   # sonst: git clone als ods → Permission denied
 if [ -d "${SRC}/.git" ]; then
     runuser -u "$ODS_USER" -- git -C "$SRC" fetch --all --prune -q
 else

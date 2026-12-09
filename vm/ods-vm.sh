@@ -179,6 +179,7 @@ write_files:
       chmod 440 /etc/sudoers.d/ods
       usermod -aG sudo "$ODS_USER" || true
       mkdir -p "${ODS_HOME}/src"
+      chown "$ODS_USER:$ODS_USER" "${ODS_HOME}/src"
       if [ -d "${SRC}/.git" ]; then
         runuser -u "$ODS_USER" -- git -C "$SRC" fetch --all --prune -q
       else
