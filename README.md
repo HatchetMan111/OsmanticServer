@@ -17,7 +17,7 @@ per Docker Compose im Container bzw. in der VM.
 | **Einzeiler-Script** | `install/ods.sh` | `vm/ods-vm.sh` |
 | **Geeignet für** | CPU-Betrieb (kleine Modelle), Cloud-Modus (API-Keys), Testlauf | Lokale GPU-Inferenz (NVIDIA CUDA / AMD Vulkan) |
 | **GPU** | keine (Durchreichung ins LXC ist fragil – bewusst nicht unterstützt) | PCI-Passthrough, geführter Schritt im Script |
-| **Standard-Ressourcen** | 4 vCPU / 8 GB RAM / 32 GB Disk | 8 vCPU / 16 GB RAM / 80 GB Disk |
+| **Standard-Ressourcen** | 4 vCPU / 8 GB RAM / 32 GB Disk | adaptiv nach Host (bis 8 vCPU / 16 GB / 80 GB; auf 4-CPU-/8-GB-Maschinen z. B. 4 vCPU / 4 GB / Tier 0) |
 | **Container-/VM-Name** | `ods` | `ODS` |
 | **IDs** | nächste freie CT-ID (Cluster-weit) | nächste freie VM-ID (Cluster-weit) |
 
@@ -86,8 +86,8 @@ Beide Scripts (VM-Script nur mit `VMID` statt `CTID`):
 | Variable | Default | Bedeutung |
 |---|---|---|
 | `CTID` / `VMID` | nächste freie ID | Container-/VM-ID |
-| `CORES` | `4` (LXC) / `8` (VM) | vCPUs |
-| `RAM_MB` | `8192` (LXC) / `16384` (VM) | RAM in MB |
+| `CORES` | `4` (LXC) / auto (VM: min(Host-CPUs, 8)) | vCPUs |
+| `RAM_MB` | `8192` (LXC) / auto (VM: nach Host-RAM, ≥24 GB→16384, ≥12 GB→8192, sonst 4096) | RAM in MB. Nur VM: Werte über Host-Maximum werden mit Warnung geklemmt (`ODS_ALLOW_OVERCOMMIT=1` schaltet das ab); bei ≤4 GB VM-RAM wird automatisch `ODS_TIER=0` gewählt |
 | `DISK_GB` | `32` (LXC) / `80` (VM) | rootfs/Disk in GB |
 | `STORAGE` | auto | Storage-ID; auto bevorzugt `local-lvm`, sonst `local` |
 | `BRIDGE` | `vmbr0` | Netzwerk-Bridge (DHCP) |

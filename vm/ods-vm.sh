@@ -38,8 +38,8 @@ VM_NAME="ODS"                        # Anzeigename in der PVE-UI
 VM_USER="ubuntu"                     # Cloud-Init-User der VM
 PORT="${PORT:-3001}"                 # ODS-Dashboard
 WEBUI_PORT="${WEBUI_PORT:-3000}"     # Open WebUI
-CORES="${CORES:-8}"
-RAM_MB="${RAM_MB:-16384}"            # GPU-RAM zählt separat; System-RAM für Services/Kontext
+CORES="${CORES:-}"                   # leer → adaptiv: min(Host-CPUs, 8)
+RAM_MB="${RAM_MB:-}"                 # leer → adaptiv nach Host-RAM (s. u.); GPU-RAM zählt separat
 DISK_GB="${DISK_GB:-80}"             # Modell + Images (Tier 3/4: 150+ GB erwägen)
 STORAGE="${STORAGE:-}"               # leer → automatisch: local-lvm (Thin-Pool) bevorzugt
 BRIDGE="${BRIDGE:-vmbr0}"
@@ -57,6 +57,29 @@ YES="${ODS_YES:-0}"
 HOST_LOG="${ODS_LOG:-/var/log/ods-vm-install.log}"
 SNIPPET_TMP="/tmp/ods-vm-user.yaml"
 
+# ── Host-Profil (adaptive Defaults, z. B. Entwickler-Machine mit 4 CPU / 8 GB) ──
+# qm start verweigert sonst z. B. 8 vCPU auf einem 4-CPU-Host
+# ("MAX 4 vcpus allowed per VM on this node") – die VM wäre angelegt,
+# aber nicht startbar. Darum: Defaults aus dem Host ableiten und Werte
+# oberhalb der Host-Grenzen beim Erstellen/(seed) einer bestehenden VM
+# mit Warnung auf das Host-Maximum klemmen (ODS_ALLOW_OVERCOMMIT=1 = aus).
+HOST_CPUS="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
+HOST_MEM_MB="$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 8192)"
+[ "$HOST_CPUS" -ge 1 ] 2>/dev/null || HOST_CPUS=4
+[ "$HOST_MEM_MB" -ge 512 ] 2>/dev/null || HOST_MEM_MB=8192
+if [ "$HOST_MEM_MB" -ge 24000 ]; then DEFAULT_RAM_MB=16384;
+elif [ "$HOST_MEM_MB" -ge 12000 ]; then DEFAULT_RAM_MB=8192;
+elif [ "$HOST_MEM_MB" -ge 6000 ]; then DEFAULT_RAM_MB=4096;
+else DEFAULT_RAM_MB=2048; fi
+DEFAULT_CORES="$HOST_CPUS"; [ "$DEFAULT_CORES" -gt 8 ] && DEFAULT_CORES=8
+[ -n "$CORES" ] || CORES="$DEFAULT_CORES"
+[ -n "$RAM_MB" ] || RAM_MB="$DEFAULT_RAM_MB"
+# Kleine VM (≤4 GB, Entwickler-Machine ohne GPU): Tier 0 (2B-Modell) statt
+# Auto-Tier, sonst OOM im Gast beim Laden größerer Modelle.
+if [ "$ODS_MODE" = "cpu" ] && [ -z "$ODS_TIER" ] && [ "$RAM_MB" -le 4096 ]; then
+    ODS_TIER=0
+fi
+
 # ── Helpers (Hausmuster wie install/ods.sh) ────────────────────────────────
 C_G=$'\033[1;32m'; C_Y=$'\033[1;33m'; C_R=$'\033[1;31m'; C_B=$'\033[1;36m'; C_0=$'\033[0m'
 msg()  { printf "${C_B}▶%s %s\n" "$C_0" "$*"; }
@@ -69,6 +92,18 @@ run() {
         printf '  [dry-run] %s\n' "$*"
     else
         "$@"
+    fi
+}
+
+clamp_to_host() {  # CORES/RAM_MB (Globals) auf Host-Maximum klemmen
+    [ "${ODS_ALLOW_OVERCOMMIT:-0}" = "1" ] && return 0
+    if [ "$CORES" -gt "$HOST_CPUS" ]; then
+        warn "CORES=$CORES > Host-CPUs ($HOST_CPUS) – qm start würde scheitern ('MAX $HOST_CPUS vcpus') → klemme auf $HOST_CPUS"
+        CORES="$HOST_CPUS"
+    fi
+    if [ "$RAM_MB" -gt "$HOST_MEM_MB" ]; then
+        warn "RAM_MB=$RAM_MB > Host-RAM (${HOST_MEM_MB} MB) → klemme auf $DEFAULT_RAM_MB MB (ODS_ALLOW_OVERCOMMIT=1 schaltet die Klemmung ab)"
+        RAM_MB="$DEFAULT_RAM_MB"
     fi
 }
 
@@ -282,6 +317,20 @@ existing_vm="$(find_vm_by_name || true)"
 if [ -n "$existing_vm" ]; then
     VMID="$existing_vm"
     ok "bestehende VM gefunden: $VMID ($VM_NAME) – nur Starten + Prüfen, kein Neuaufsetzen"
+    # Zu große Alt-Config (z. B. 8 vCPU/16 GB auf 4-CPU/8-GB-Host) vor dem
+    # Start auf Host-Maximum klemmen, sonst scheitert qm start sofort.
+    if [ "$DRY_RUN" != "1" ] && [ "${ODS_ALLOW_OVERCOMMIT:-0}" != "1" ]; then
+        cur_cores="$(qm config "$VMID" 2>/dev/null | awk '/^cores:/ {print $2}')"
+        cur_mem="$(qm config "$VMID" 2>/dev/null | awk '/^memory:/ {print $2}')"
+        if [ -n "$cur_cores" ] && [ "$cur_cores" -gt "$HOST_CPUS" ]; then
+            warn "VM hat $cur_cores vCPU > Host-CPUs ($HOST_CPUS) → setze auf $HOST_CPUS"
+            run qm set "$VMID" --cores "$HOST_CPUS"
+        fi
+        if [ -n "$cur_mem" ] && [ "$cur_mem" -gt "$HOST_MEM_MB" ]; then
+            warn "VM hat ${cur_mem} MB RAM > Host-RAM (${HOST_MEM_MB} MB) → setze auf $DEFAULT_RAM_MB MB"
+            run qm set "$VMID" --memory "$DEFAULT_RAM_MB"
+        fi
+    fi
     run qm start "$VMID" || true
     msg "6/6 Verifikation (best-effort)"
     IP="$(vm_ip)"
@@ -315,6 +364,9 @@ else
     ok "Snippet installiert: ${SNIPPET_DIR}/ods-user.yaml"
 fi
 
+clamp_to_host
+printf '  Host-Profil: %s CPUs / %s MB RAM → VM: %s vCPU / %s MB RAM / %s GB @ %s (Tier: %s)\n' \
+    "$HOST_CPUS" "$HOST_MEM_MB" "$CORES" "$RAM_MB" "$DISK_GB" "$STORAGE" "${ODS_TIER:-auto}"
 msg "4/6 VM anlegen: $VMID ('$VM_NAME'): ${CORES} vCPU / ${RAM_MB} MB RAM / ${DISK_GB} GB @ $STORAGE"
 run qm create "$VMID" \
     --name "$VM_NAME" \
@@ -355,9 +407,18 @@ elif [ -z "$candidates" ]; then
     warn "keine Anzeige-GPU am Host gefunden (lspci) – VM läuft ohne GPU-Passthrough"
 else
     echo "  Gefundene Anzeige-Geräte am Host:"
-    printf '%s\n' "$candidates" | while read -r c; do echo "    $c"; done
+    printf '%s\n' "$candidates" | while read -r c; do
+        case "$c" in
+            *:00:02.0) echo "    $c   ← vermutlich Host-iGPU: Passthrough entfernt dem HOST die Anzeige!" ;;
+            *) echo "    $c" ;;
+        esac
+    done
     pci_addr="$GPU_PASSTHROUGH"
-    [ "$pci_addr" = "auto" ] && pci_addr="$(printf '%s\n' "$candidates" | head -1)"
+    if [ "$pci_addr" = "auto" ]; then
+        # Nicht die Host-iGPU als Default vorschlagen, wenn es Alternativen gibt
+        pci_addr="$(printf '%s\n' "$candidates" | grep -v ':00:02.0$' | head -1 || true)"
+        [ -n "$pci_addr" ] || pci_addr="$(printf '%s\n' "$candidates" | head -1)"
+    fi
     warn "Host-Voraussetzung (einmalig, NICHT Teil dieses Scripts): IOMMU im BIOS an,"
     warn "Kernel-Parameter intel_iommu=on/amd_iommu=on, vfio-pci-Treiber gebunden, Host-Reboot."
     warn "Danach in der VM: NVIDIA-Treiber (570+) bzw. /dev/dri für AMD – der ODS-"
@@ -378,7 +439,7 @@ else
 fi
 
 msg "6/6 VM starten + Verifikation (best-effort)"
-run qm start "$VMID"
+run qm start "$VMID" || die "qm start fehlgeschlagen (siehe Output oben) – häufig: CORES/RAM über Host-Maximum. Fix z. B.: qm set $VMID --cores $HOST_CPUS --memory $DEFAULT_RAM_MB && qm start $VMID"
 IP=""
 if [ "$DRY_RUN" != "1" ]; then
     for _ in $(seq 1 60); do
